@@ -9,6 +9,7 @@ import {
   VolumeX,
   Trophy,
   Gamepad2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ARENA_HEIGHT,
@@ -74,7 +75,7 @@ function extractHud(s: GameState): HudSnapshot {
 interface GameArenaViewProps {
   mode: GameMode;
   mapId: MapId;
-  myPlayerId?: PlayerId; // for online mode
+  myPlayerId?: PlayerId;
   roomCode?: string;
   matchSeq?: number;
   initialOnlineState?: GameState | null;
@@ -114,11 +115,18 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
   const pausedRef = useRef(false);
   const lastHudPhaseRef = useRef<MatchPhase>(localStateRef.current.phase);
 
-  const [paused, setPaused] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundFX.isMuted());
   const [flipTopPlayer, setFlipTopPlayer] = useState(true);
+  const [isTouchDevice, setIsTouchDevice] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window
+      : true
+  );
   const [showTouchOnDesktop, setShowTouchOnDesktop] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900 : true
+    typeof window !== 'undefined'
+      ? window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900
+      : true
   );
   const [isPortrait, setIsPortrait] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : true
@@ -140,26 +148,31 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
     }
   }, [mode, matchSeq, initialOnlineState]);
 
-  // Track viewport orientation for ergonomic 2-player local layout
   useEffect(() => {
     const onResize = () => {
+      const coarse = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+      setIsTouchDevice(coarse);
       setIsPortrait(window.innerHeight > window.innerWidth && window.innerWidth < 900);
+      if (coarse) setShowTouchOnDesktop(true);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Load town backdrop image
   useEffect(() => {
     const img = new Image();
     img.src = MAP_BACKDROPS[mapId];
     backdropRef.current = img;
   }, [mapId]);
 
-  const togglePause = useCallback(() => {
-    if (mode === 'online') return; // online matches cannot freeze server
-    pausedRef.current = !pausedRef.current;
-    setPaused(pausedRef.current);
+  const toggleMenu = useCallback(() => {
+    setMenuOpen((prev) => {
+      const next = !prev;
+      if (mode !== 'online') {
+        pausedRef.current = next;
+      }
+      return next;
+    });
   }, [mode]);
 
   const toggleMute = useCallback(() => {
@@ -175,7 +188,8 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
     botBrainRef.current = createBotBrain();
     fxRef.current = new ArenaFX();
     pausedRef.current = false;
-    setPaused(false);
+    lastHudPhaseRef.current = localStateRef.current.phase;
+    setMenuOpen(false);
     setHud(extractHud(localStateRef.current));
   }, [mapId]);
 
@@ -241,7 +255,7 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
-        togglePause();
+        toggleMenu();
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
@@ -269,7 +283,7 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [mode, myPlayerId, syncOnlineInput, togglePause]);
+  }, [mode, myPlayerId, syncOnlineInput, toggleMenu]);
 
   // 60fps Canvas Game Loop
   useEffect(() => {
@@ -285,7 +299,6 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
       const fx = fxRef.current;
 
       if (mode === 'online') {
-        // Consume queued events from server
         if (onlineEventsRef && onlineEventsRef.current.length > 0) {
           fx.consumeEvents(onlineEventsRef.current);
           onlineEventsRef.current = [];
@@ -319,7 +332,6 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
         }
       }
 
-      // Render canvas at crisp DPR
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -338,7 +350,6 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
         }
       }
 
-      // Update React HUD at ~15Hz or immediately on phase change
       hudTimer += dt;
       if (hudTimer >= 0.066 || localStateRef.current.phase !== lastHudPhaseRef.current) {
         hudTimer = 0;
@@ -359,143 +370,115 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
   const activeThrowRatio =
     activePlayerDeckId === 1 ? hud.p1ThrowRatio : hud.p2ThrowRatio;
 
+  const isLocalPortrait = mode === 'local' && isPortrait && showTouchOnDesktop;
+
+  const hudStrip = (
+    <header className="relative z-20 flex items-center justify-between gap-2 px-2.5 sm:px-4 py-1.5 bg-[#161D28] border-y border-slate-800 shrink-0">
+      {/* Player 1 Status (CT) */}
+      <div className="flex-1 min-w-0 max-w-[39%]">
+        <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold mb-0.5">
+          <span className="truncate text-blue-400">
+            КТ · Беркут{mode === 'online' && myPlayerId === 1 ? ' (Вы)' : ''}
+          </span>
+          <span className="font-mono-num text-slate-200 shrink-0">{hud.p1Hp}</span>
+        </div>
+        <div className="h-2 w-full rounded-sm bg-slate-800 overflow-hidden border border-slate-700">
+          <div
+            className="h-full bg-gradient-to-r from-blue-600 to-sky-400 transition-[width] duration-100"
+            style={{ width: `${Math.max(0, hud.p1Hp)}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-1.5 mt-1">
+          <div className="h-1 flex-1 rounded-sm bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full transition-[width] duration-100 ${
+                hud.p1Ult >= 100 ? 'bg-yellow-400' : 'bg-orange-500'
+              }`}
+              style={{ width: `${hud.p1Ult}%` }}
+            />
+          </div>
+          <div className="flex items-center gap-1 shrink-0" aria-label={`Счёт КТ: ${hud.scores[0]}`}>
+            {[0, 1].map((idx) => (
+              <span
+                key={idx}
+                className={`h-1.5 w-1.5 rounded-xs ${
+                  hud.scores[0] > idx ? 'bg-blue-400' : 'bg-slate-700'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Center Timer + Single Clean Menu/Pause Trigger */}
+      <div className="flex items-center gap-1.5 shrink-0 px-1">
+        <div className="flex flex-col items-center">
+          <span className="font-mono-num text-base sm:text-xl font-bold leading-none text-white">
+            {String(hud.roundTimer).padStart(2, '0')}
+          </span>
+          <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 leading-none mt-0.5 whitespace-nowrap">
+            Р{hud.round}/{hud.maxRounds}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={toggleMenu}
+          aria-label={mode === 'online' ? 'Настройки матча' : 'Пауза'}
+          className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-800/90 border border-slate-700 text-slate-200 hover:text-white hover:bg-slate-700 active:scale-95 transition"
+        >
+          {mode === 'online' ? (
+            <SlidersHorizontal className="w-4 h-4" />
+          ) : menuOpen ? (
+            <Play className="w-4 h-4" />
+          ) : (
+            <Pause className="w-4 h-4" />
+          )}
+        </button>
+      </div>
+
+      {/* Player 2 Status (T) */}
+      <div className="flex-1 min-w-0 max-w-[39%]">
+        <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold mb-0.5">
+          <span className="font-mono-num text-slate-200 shrink-0">{hud.p2Hp}</span>
+          <span className="truncate text-amber-400 text-right">
+            {mode === 'online' && myPlayerId === 2 ? '(Вы) ' : ''}Феникс · Т
+          </span>
+        </div>
+        <div className="h-2 w-full rounded-sm bg-slate-800 overflow-hidden border border-slate-700 flex justify-end">
+          <div
+            className="h-full bg-gradient-to-l from-amber-500 to-orange-400 transition-[width] duration-100"
+            style={{ width: `${Math.max(0, hud.p2Hp)}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-1.5 mt-1">
+          <div className="flex items-center gap-1 shrink-0" aria-label={`Счёт Т: ${hud.scores[1]}`}>
+            {[0, 1].map((idx) => (
+              <span
+                key={idx}
+                className={`h-1.5 w-1.5 rounded-xs ${
+                  hud.scores[1] > idx ? 'bg-amber-400' : 'bg-slate-700'
+                }`}
+              />
+            ))}
+          </div>
+          <div className="h-1 flex-1 rounded-sm bg-slate-800 overflow-hidden flex justify-end">
+            <div
+              className={`h-full transition-[width] duration-100 ${
+                hud.p2Ult >= 100 ? 'bg-yellow-400' : 'bg-orange-500'
+              }`}
+              style={{ width: `${hud.p2Ult}%` }}
+            />
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+
   return (
     <div className="h-[100dvh] w-full flex flex-col justify-between bg-[#11161F] text-slate-100 overflow-hidden no-select">
-      {/* TOP PERIMETER HUD */}
-      <header className="relative z-20 flex items-center justify-between gap-2 px-2.5 sm:px-4 pt-safe pb-1.5 bg-[#161D28]/95 border-b border-slate-800 shrink-0">
-        {/* Player 1 Status (CT) */}
-        <div className="flex-1 min-w-0 max-w-[38%]">
-          <div className="flex items-center justify-between gap-1 text-xs font-bold mb-1">
-            <span className="truncate text-blue-400">
-              КТ · Беркут{mode === 'online' && myPlayerId === 1 ? ' (Вы)' : ''}
-            </span>
-            <span className="font-mono-num text-slate-200 shrink-0">{hud.p1Hp} HP</span>
-          </div>
-          <div className="h-2.5 w-full rounded-sm bg-slate-800 overflow-hidden border border-slate-700">
-            <div
-              className="h-full bg-gradient-to-r from-blue-600 to-sky-400 transition-[width] duration-100"
-              style={{ width: `${Math.max(0, hud.p1Hp)}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2 mt-1">
-            <div className="h-1.5 flex-1 rounded-sm bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full transition-[width] duration-100 ${
-                  hud.p1Ult >= 100 ? 'bg-yellow-400' : 'bg-orange-500'
-                }`}
-                style={{ width: `${hud.p1Ult}%` }}
-              />
-            </div>
-            <div className="flex items-center gap-1 shrink-0" aria-label={`Счёт КТ: ${hud.scores[0]}`}>
-              {[0, 1].map((idx) => (
-                <span
-                  key={idx}
-                  className={`h-2 w-2 rounded-xs ${
-                    hud.scores[0] > idx ? 'bg-blue-400' : 'bg-slate-700'
-                  }`}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Center Timer & Controls */}
-        <div className="flex flex-col items-center justify-center shrink-0 px-1.5">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={muted ? 'Включить звук' : 'Выключить звук'}
-              className="h-8 w-8 flex items-center justify-center rounded-md bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700"
-            >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-            <div className="flex flex-col items-center px-2">
-              <span className="font-mono-num text-lg sm:text-xl font-bold leading-none text-white">
-                {String(hud.roundTimer).padStart(2, '0')}
-              </span>
-              <span className="text-[10px] font-semibold text-slate-400 leading-none mt-0.5 whitespace-nowrap">
-                Раунд {hud.round}/{hud.maxRounds}
-              </span>
-            </div>
-            {mode !== 'online' ? (
-              <button
-                type="button"
-                onClick={togglePause}
-                aria-label="Пауза"
-                className="h-8 w-8 flex items-center justify-center rounded-md bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700"
-              >
-                {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onExitToMenu}
-                aria-label="Выйти из матча"
-                className="h-8 w-8 flex items-center justify-center rounded-md bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700"
-              >
-                <Home className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-          {mode === 'online' && roomCode && (
-            <span className="text-[10px] font-mono-num text-slate-400 mt-0.5">
-              Комната {roomCode}
-            </span>
-          )}
-        </div>
-
-        {/* Player 2 Status (T) */}
-        <div className="flex-1 min-w-0 max-w-[38%]">
-          <div className="flex items-center justify-between gap-1 text-xs font-bold mb-1">
-            <span className="font-mono-num text-slate-200 shrink-0">{hud.p2Hp} HP</span>
-            <span className="truncate text-amber-400 text-right">
-              {mode === 'online' && myPlayerId === 2 ? '(Вы) ' : ''}Феникс · Т
-            </span>
-          </div>
-          <div className="h-2.5 w-full rounded-sm bg-slate-800 overflow-hidden border border-slate-700 flex justify-end">
-            <div
-              className="h-full bg-gradient-to-l from-amber-500 to-orange-400 transition-[width] duration-100"
-              style={{ width: `${Math.max(0, hud.p2Hp)}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2 mt-1">
-            <div className="flex items-center gap-1 shrink-0" aria-label={`Счёт Т: ${hud.scores[1]}`}>
-              {[0, 1].map((idx) => (
-                <span
-                  key={idx}
-                  className={`h-2 w-2 rounded-xs ${
-                    hud.scores[1] > idx ? 'bg-amber-400' : 'bg-slate-700'
-                  }`}
-                />
-              ))}
-            </div>
-            <div className="h-1.5 flex-1 rounded-sm bg-slate-800 overflow-hidden flex justify-end">
-              <div
-                className={`h-full transition-[width] duration-100 ${
-                  hud.p2Ult >= 100 ? 'bg-yellow-400' : 'bg-orange-500'
-                }`}
-                style={{ width: `${hud.p2Ult}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* LOCAL 2P PORTRAIT TOP DECK (Player 2 controls rotated 180 deg for face-to-face play!) */}
-      {mode === 'local' && isPortrait && showTouchOnDesktop && (
-        <div className="relative bg-[#161D28] border-b border-slate-800 shrink-0">
-          <div className="flex items-center justify-between px-3 pt-1 text-[11px] text-amber-400 font-semibold">
-            <span>Повстанец (Т) · Игрок 2</span>
-            <button
-              type="button"
-              onClick={() => setFlipTopPlayer((v) => !v)}
-              className="inline-flex items-center gap-1 text-slate-300 hover:text-white px-2 py-0.5 rounded bg-slate-800"
-            >
-              <RotateCw className="w-3 h-3" />
-              <span>{flipTopPlayer ? 'Лицом к лицу' : 'Обычный верх'}</span>
-            </button>
-          </div>
+      {/* In Local 2P Portrait: Player 2 controls sit at the very top edge ABOVE the HUD bar so thumbs never hit header buttons */}
+      {isLocalPortrait ? (
+        <div className="bg-[#161D28] pt-safe shrink-0">
           <PlayerTouchDeck
             playerId={2}
             ultReady={hud.p2Ult >= 100}
@@ -504,30 +487,24 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
             compact
             onActionChange={handleTouchAction}
           />
+          <div className="px-3 pb-1 text-[10px] font-semibold text-amber-400/90 text-center">
+            Игрок 2 · Повстанец (Т)
+          </div>
         </div>
-      )}
+      ) : null}
+
+      {/* Top/Center HUD Strip (always cleanly separated from top controls) */}
+      <div className={isLocalPortrait ? 'shrink-0' : 'pt-safe bg-[#161D28] shrink-0'}>
+        {hudStrip}
+      </div>
 
       {/* ISOLATED 60FPS ARENA VIEWPORT */}
-      <main className="relative flex-1 min-h-0 flex items-center justify-center bg-[#0D1118] p-1 sm:p-2">
-        <div className="relative w-full h-full max-w-[1160px] flex items-center justify-center">
+      <main className="relative flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-[#0D1118] p-1 sm:p-2">
+        <div className="relative w-full h-full max-w-[1160px] flex items-center justify-center overflow-hidden">
           <canvas
             ref={canvasRef}
-            className="max-w-full max-h-full aspect-[960/500] w-auto h-auto rounded-lg border border-slate-800 shadow-2xl bg-[#1A202C]"
+            className="max-w-full max-h-full aspect-[960/500] w-auto h-auto rounded-lg border border-slate-800 shadow-2xl bg-[#1A202C] object-contain"
           />
-
-          {/* Desktop subtle toggle for on-screen buttons */}
-          {!isPortrait && (
-            <div className="hidden md:flex items-center gap-3 absolute bottom-2 left-1/2 -translate-x-1/2 pointer-events-auto">
-              <button
-                type="button"
-                onClick={() => setShowTouchOnDesktop((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900/80 border border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:text-white"
-              >
-                <Gamepad2 className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                <span>{showTouchOnDesktop ? 'Скрыть экранные кнопки' : 'Показать экранные кнопки'}</span>
-              </button>
-            </div>
-          )}
         </div>
       </main>
 
@@ -536,8 +513,8 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
         mode === 'local' ? (
           isPortrait ? (
             <div className="bg-[#161D28] border-t border-slate-800 pb-safe shrink-0">
-              <div className="px-3 pt-1 text-[11px] text-blue-400 font-semibold">
-                Спецназ (КТ) · Игрок 1
+              <div className="px-3 pt-1 text-[10px] font-semibold text-blue-400/90 text-center">
+                Игрок 1 · Спецназ (КТ)
               </div>
               <PlayerTouchDeck
                 playerId={1}
@@ -548,11 +525,10 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
               />
             </div>
           ) : (
-            /* Landscape / Wide 2-Player Side-by-Side Bottom Decks */
             <div className="grid grid-cols-2 divide-x divide-slate-800 bg-[#161D28] border-t border-slate-800 pb-safe shrink-0">
               <div>
-                <div className="px-3 pt-1 text-[11px] text-blue-400 font-semibold">
-                  Спецназ (КТ) · Игрок 1
+                <div className="px-2.5 pt-0.5 text-[10px] text-blue-400 font-semibold">
+                  И1 · Спецназ (КТ)
                 </div>
                 <PlayerTouchDeck
                   playerId={1}
@@ -563,8 +539,8 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
                 />
               </div>
               <div>
-                <div className="px-3 pt-1 text-[11px] text-amber-400 font-semibold text-right">
-                  Повстанец (Т) · Игрок 2
+                <div className="px-2.5 pt-0.5 text-[10px] text-amber-400 font-semibold text-right">
+                  И2 · Повстанец (Т)
                 </div>
                 <PlayerTouchDeck
                   playerId={2}
@@ -577,7 +553,6 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
             </div>
           )
         ) : (
-          /* Single-Phone (Online or Bot) Thumb Deck */
           <div className="bg-[#161D28] border-t border-slate-800 pb-safe shrink-0">
             <div className="max-w-3xl mx-auto">
               <PlayerTouchDeck
@@ -590,7 +565,6 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
           </div>
         )
       ) : (
-        /* Keyboard Hint Strip on Desktop */
         <footer className="hidden md:flex items-center justify-center gap-6 px-4 py-2 bg-[#161D28] border-t border-slate-800 text-xs text-slate-400 shrink-0">
           {mode === 'local' ? (
             <>
@@ -604,33 +578,74 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
         </footer>
       )}
 
-      {/* PAUSE MODAL */}
-      {paused && mode !== 'online' && (
+      {/* PAUSE / SETTINGS MODAL */}
+      {menuOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-xs rounded-2xl border border-slate-700 bg-[#1A222E] p-6 text-center shadow-2xl">
-            <h2 className="font-display text-2xl font-bold text-white tracking-wide">ПАУЗА</h2>
-            <p className="mt-1 text-sm text-slate-400">Раунд {hud.round} из {hud.maxRounds}</p>
+            <h2 className="font-display text-2xl font-bold text-white tracking-wide">
+              {mode === 'online' ? 'МЕНЮ МАТЧА' : 'ПАУЗА'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Раунд {hud.round} из {hud.maxRounds}
+              {mode === 'online' && roomCode ? ` · Комната ${roomCode}` : ''}
+            </p>
+
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={togglePause}
+                onClick={toggleMenu}
                 className="w-full min-h-[46px] rounded-lg bg-[#FF6B1A] text-white font-bold hover:bg-[#EA580C] transition flex items-center justify-center gap-2"
               >
                 <Play className="w-4 h-4" />
-                <span>Продолжить бой</span>
+                <span>Вернуться в бой</span>
               </button>
+
               <button
                 type="button"
-                onClick={handleRestartLocal}
-                className="w-full min-h-[46px] rounded-lg bg-slate-800 text-slate-100 font-semibold hover:bg-slate-700 transition flex items-center justify-center gap-2"
+                onClick={toggleMute}
+                className="w-full min-h-[44px] rounded-lg bg-slate-800 text-slate-100 font-semibold hover:bg-slate-700 transition flex items-center justify-center gap-2"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>Начать заново</span>
+                {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4 text-[#FF6B1A]" />}
+                <span>{muted ? 'Звук выключен' : 'Звук включён'}</span>
               </button>
+
+              {isLocalPortrait && (
+                <button
+                  type="button"
+                  onClick={() => setFlipTopPlayer((v) => !v)}
+                  className="w-full min-h-[44px] rounded-lg bg-slate-800 text-slate-100 font-semibold hover:bg-slate-700 transition flex items-center justify-center gap-2"
+                >
+                  <RotateCw className="w-4 h-4 text-amber-400" />
+                  <span>{flipTopPlayer ? 'Верх: лицом к лицу' : 'Верх: обычный вид'}</span>
+                </button>
+              )}
+
+              {!isTouchDevice && !isPortrait && (
+                <button
+                  type="button"
+                  onClick={() => setShowTouchOnDesktop((v) => !v)}
+                  className="w-full min-h-[44px] rounded-lg bg-slate-800 text-slate-100 font-semibold hover:bg-slate-700 transition flex items-center justify-center gap-2"
+                >
+                  <Gamepad2 className="w-4 h-4 text-sky-400" />
+                  <span>{showTouchOnDesktop ? 'Скрыть экранные кнопки' : 'Показать экранные кнопки'}</span>
+                </button>
+              )}
+
+              {mode !== 'online' && (
+                <button
+                  type="button"
+                  onClick={handleRestartLocal}
+                  className="w-full min-h-[44px] rounded-lg bg-slate-800 text-slate-100 font-semibold hover:bg-slate-700 transition flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Начать заново</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onExitToMenu}
-                className="w-full min-h-[46px] rounded-lg border border-slate-700 text-slate-300 font-semibold hover:bg-slate-800 transition flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] rounded-lg border border-slate-700 text-slate-300 font-semibold hover:bg-slate-800 transition flex items-center justify-center gap-2"
               >
                 <Home className="w-4 h-4" />
                 <span>Главное меню</span>
@@ -658,7 +673,6 @@ export const GameArenaView: React.FC<GameArenaViewProps> = ({
               Счёт по раундам: {hud.scores[0]} — {hud.scores[1]}
             </p>
 
-            {/* Match Combat Summary */}
             <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-[#131821] p-3.5 border border-slate-800 text-left">
               <div>
                 <div className="text-xs font-bold text-blue-400">КТ · Беркут</div>

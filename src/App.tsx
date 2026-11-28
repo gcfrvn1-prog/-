@@ -227,24 +227,21 @@ export default function App() {
 
   if (screen === 'PLAYING') {
     return (
-      <>
-        <GameArenaView
-          mode={mode}
-          mapId={selectedMap}
-          myPlayerId={myPlayerId}
-          roomCode={roomCode}
-          matchSeq={matchSeq}
-          initialOnlineState={initialOnlineState}
-          onlineStateRef={onlineStateRef}
-          onlineEventsRef={onlineEventsRef}
-          opponentLeft={opponentLeft}
-          rematchReady={rematchReady}
-          onSendOnlineInput={handleSendOnlineInput}
-          onRequestOnlineRematch={handleRequestOnlineRematch}
-          onExitToMenu={handleExitToMenu}
-        />
-        <OfflineIndicator />
-      </>
+      <GameArenaView
+        mode={mode}
+        mapId={selectedMap}
+        myPlayerId={myPlayerId}
+        roomCode={roomCode}
+        matchSeq={matchSeq}
+        initialOnlineState={initialOnlineState}
+        onlineStateRef={onlineStateRef}
+        onlineEventsRef={onlineEventsRef}
+        opponentLeft={opponentLeft}
+        rematchReady={rematchReady}
+        onSendOnlineInput={handleSendOnlineInput}
+        onRequestOnlineRematch={handleRequestOnlineRematch}
+        onExitToMenu={handleExitToMenu}
+      />
     );
   }
 
