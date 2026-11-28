@@ -1,0 +1,6 @@
+{
+  "name": "Морковный Замес",
+  "description": "PWA-игра для двоих: тактические бои персонажей из КС на морковках в маленьком городке.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
